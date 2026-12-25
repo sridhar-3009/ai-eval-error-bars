@@ -5,6 +5,11 @@ scipy
 statsmodels
 requests
 pyarrow
-matplotlib
+matplotlib>=3.8,<3.11   # arviz 0.23 breaks on matplotlib 3.11
 seaborn
 jupyter
+nbformat
+pymc==5.28.5
+bambi==0.17.2
+arviz==0.23.4
+pytest

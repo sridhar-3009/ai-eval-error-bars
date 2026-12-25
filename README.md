@@ -41,11 +41,11 @@ This project measures that noise and shows how to report scores honestly.
 Work in progress, December 2026 to January 2027.
 
 - [x] Evaluation script and repo set-up
-- [ ] Full dataset (running)
-- [ ] First analysis: accuracy and pass/fail flips across runs
-- [ ] Error-bar comparison and hierarchical model
-- [ ] Coverage simulation
-- [ ] Power-analysis tool
+- [x] Full dataset: 4 models × 200 questions × 15 runs (12,000 graded answers)
+- [x] First analysis: accuracy and pass/fail flips across runs
+- [x] Error-bar comparison and hierarchical model
+- [x] Coverage simulation
+- [x] Power-analysis tool (`python src/power.py --gap 3 --pool 1319`)
 - [ ] Write-up
 
 ## Reproduce
