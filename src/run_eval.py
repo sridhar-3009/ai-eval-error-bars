@@ -90,13 +90,15 @@ def main():
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--sample-seed", type=int, default=2026, help="which questions are chosen")
     p.add_argument("--max-tokens", type=int, default=512)
+    p.add_argument("--out-dir", default=str(RAW), help="where the CSVs go (data/raw_full for the 1,319-question run)")
     a = p.parse_args()
 
-    RAW.mkdir(parents=True, exist_ok=True)
+    out_dir = Path(a.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     questions = load_questions(a.n, a.sample_seed)
 
     for model in a.models:
-        path = RAW / f"{model.replace(':', '-').replace('/', '-')}_T{a.temperature}.csv"
+        path = out_dir / f"{model.replace(':', '-').replace('/', '-')}_T{a.temperature}.csv"
         done = done_keys(path)
         new = not path.exists()
         total = a.n * a.runs
