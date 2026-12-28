@@ -1,0 +1,348 @@
+\documentclass{article}
+\usepackage{iclr2027_conference,times}
+\input{math_commands.tex}
+
+\usepackage[T1]{fontenc}
+\usepackage[colorlinks=true,linkcolor={blue!50!black},citecolor={blue!50!black},urlcolor={blue!50!black}]{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+
+% Uncomment for the arXiv / camera-ready version (shows the author name).
+% Keep commented for the anonymous workshop submission.
+% \iclrfinalcopy
+
+\makeatletter\newcommand{\tabinput}[1]{\@@input #1 }\makeatother
+\newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{How Many Questions and How Many Runs?\\Error Bars for Repeated-Run LLM Evals}
+
+\author{Sai Sridhar Tarra \\
+University of Edinburgh \\
+\texttt{saisridhar.tarra@gmail.com}}
+
+\makeatletter
+\setlength{\@fptop}{0pt}
+\setlength{\@fpsep}{14pt plus 2pt}
+\setlength{\@fpbot}{0pt plus 1fil}
+\makeatother
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Many LLM evaluations average several runs per question, yet their error bars still treat every answer as independent. How many questions and runs are required to be confident that model A performs better than model B? We assess four small open models on 200 GSM8K questions with 10 runs each, split the variance into a question part and a run part, and use a plasmode simulation to measure how often nine interval methods contain the true value. (i) The naive interval that treats all $nK$ answers as independent covers only 57--64\% at $K{=}10$ and gets worse with more runs. Clustering by question recovers 91--96\%. (ii) Pairing by question makes comparison intervals 22--51\% narrower while keeping coverage near 95\%. (iii) A hierarchical Bayesian model under-covers single-model accuracy (88--93\%) with a popular package's default priors, which pull accuracy towards 50\%. Weakly informative priors and a Bayesian bootstrap over questions fix this. Detecting a 3-point gap with 80\% power needs about 2{,}350 questions with one run and 690 with ten, and never fewer than 510. On the full 1{,}319-question test set, resampling the real answers replicates these findings without any fitted model, and power predicted from the 200-question pilot is within 3 points of the observed power. On ARC-Challenge the results repeat, but the ranking of two models reverses. We release the data, the code and a power calculator.
+
+
+\end{abstract}
+
+\section{Introduction}
+
+Qwen 2.5 1.5B beats Gemma 2 2B by 5.0 points on the full GSM8K test set, with a 95\% interval of $[3.0, 6.9]$. On a 200-question subset with three runs each, the same comparison gives $[-4.1, 5.5]$: no verdict. On ARC-Challenge, Gemma wins by 5.6 points. Gaps of this size decide which model is reported as better and which method is published.
+
+Underlying every eval there are two sources of variance: the sample of questions drawn from a larger pool, and the repeated asking of the same question to the same model, which may give a different answer. Averaging across $K$ runs per question helps to reduce the second source. However, it is common practice to then assume that all $nK$ graded answers are independent, when in fact the $K$ answers to any given question share that question's difficulty.
+
+The statistics are known. \citet{miller2024errorbars} suggests that standard errors should be clustered by question and that models should be compared on the same questions. Further, \citet{bowyer2025clt} indicate that CLT-based confidence intervals fail for fewer than a few hundred questions and propose alternative Bayesian methods. \citet{zhou2026ceiling} measure how far repeated runs can reduce uncertainty on code benchmarks, and \citet{cheng2026budget} investigate how to allocate a fixed budget across questions and repeats. However, we found no work that tests, on real repeated-run answers, whether intervals reach their stated 95\% coverage in the presence of both sources of variance, and what this implies for the choice of $n$ and $K$. We run that test:
+\begin{enumerate}
+\item \textbf{Data.} Four open models answer 200 GSM8K questions 10 times each (plus 5 greedy runs), the full 1{,}319-question test set 3 times and 400 ARC-Challenge questions 5 times: 33{,}428 graded answers, with each model's variance split into a question part and a run part (\S\ref{sec:data}).
+\item \textbf{Coverage.} We measure how often nine interval methods cover the truth, first in a plasmode simulation built from the real pass rates (\S\ref{sec:coverage}), then on resampled real answers (\S\ref{sec:real}, \S\ref{sec:arc}).
+\item \textbf{Planning.} A power formula, checked on unseen questions, says how many questions and runs a gap needs (\S\ref{sec:power}).
+\item \textbf{Two cautions.} Default priors bias a widely used hierarchical Bayesian model, which weak priors and a Bayesian bootstrap fix (\S\ref{sec:coverage}), and on ARC-Challenge the ranking of two models reverses (\S\ref{sec:arc}).
+\end{enumerate}
+
+\section{Related work}
+
+\paragraph{Statistics for NLP and LLM evaluation.} Significance tests (and their incorrect application) in NLP were analysed by \citet{dror2018hitchhiker}. Many NLP experiments have low power according to \citet{card2020power}. For LLM evals, \citet{miller2024errorbars} suggests using cluster-robust standard errors and paired differences. Further, \citet{madaan2024variance} quantify seed variance across different evaluation tasks and model training stages. Moreover, \citet{bowyer2025clt} demonstrate that confidence intervals (based on the central limit theorem) fail for small numbers of questions and suggest alternative Bayesian methods. We evaluate one such method – a hierarchical model – and show that its calibration is affected by default prior settings.
+
+\paragraph{Repeated runs and budget allocation.} \citet{zhang2025beyond} model benchmark items and LLM sampling randomness jointly and argue for multiple generations per prompt. \citet{zhou2026ceiling} decompose decoding and problem-set variance on 99 code problems and find that repetition narrows intervals by at most about 23\%, so 2--3 runs suffice. \citet{cheng2026budget} allocate a fixed budget between tasks and repeats. \citet{messing2026hidden} show that ignoring judge and prompt variance makes naive intervals under-cover more as $n$ grows. Our findings on run noise agree with \citet{zhou2026ceiling} on a different task type (math reasoning) and add the coverage audit and the paired-comparison power analysis.
+
+\paragraph{Clustered data.} Treating each question as a cluster of $K$ answers is the classical cluster-robust setting \citep{liang1986gee,cameron2015cluster}. \citet{field2007bootstrap} show that resampling at both levels of a two-level design over-estimates the variance, which we observe for the two-stage bootstrap.
+
+\section{Setup}
+\label{sec:setup}
+
+\paragraph{Data.} We sampled 200 questions from the GSM8K test set \citep{cobbe2021gsm8k} (seed 2026) and ran four instruction-tuned models locally with Ollama in 4-bit quantisation: Qwen 2.5 1.5B and 7B \citep{qwen2025qwen25}, Gemma 2 2B \citep{gemma2024gemma2} and Llama 3.2 3B \citep{grattafiori2024llama3}. Each question was asked $K{=}10$ times at temperature $T{=}0.7$ and 5 times at $T{=}0$, with a fixed per-run seed and at most 512 output tokens. The prompt asks for step-by-step reasoning ending in a line ``Answer: $<$number$>$''. An answer is correct if the number after ``Answer:'' (or else the last number) equals the reference. A manual check of 20 random gradings agreed with the grader in all 20. For the check in \S\ref{sec:real}, we later ran the same setup on all 1{,}319 test questions with $K{=}3$.
+
+\paragraph{Notation and variance split.} Let $x_{ij}\in\{0,1\}$ be the grade of run $j$ on question $i$, with $i=1..n$ and $j=1..K$. Let $p_i$ be the question's pass rate and $\bar{x}$ the mean over all answers. Following the law of total variance,
+\begin{equation}
+\mathrm{Var}(\bar{x}) = \frac{1}{n}\left(\sigma^2_q + \frac{\sigma^2_r}{K}\right),\qquad \sigma^2_q = \mathrm{Var}(p_i),\quad \sigma^2_r = \mathbb{E}\left[p_i(1-p_i)\right].
+\label{eq:var}
+\end{equation}
+We estimate $\sigma^2_r$ as the mean within-question variance across runs, and $\sigma^2_q$ from the variance of the per-question means minus $\hat\sigma^2_r/K$. The intraclass correlation is $\mathrm{ICC}=\sigma^2_q/(\sigma^2_q+\sigma^2_r)$. Equation~\ref{eq:var} already contains the main practical message: runs only divide $\sigma^2_r$, so the variance can never fall below $\sigma^2_q/n$ however many runs are used.
+
+\paragraph{Interval methods.} For one model's accuracy we compare:
+\begin{itemize}
+\item the \emph{naive} Wald interval with $nK$ independent answers;
+\item the \emph{clustered CLT} interval with the standard error of the $n$ per-question means \citep{miller2024errorbars};
+\item a \emph{Wilson} interval \citep{wilson1927} with effective sample size $n_\text{eff}=\hat{p}(1-\hat{p})/\widehat{\mathrm{SE}}^2_\text{clustered}$;
+\item percentile bootstraps \citep{efron1979bootstrap} that resample questions only, or questions and then runs within each question (\emph{two-stage});
+\item a hierarchical Bayesian model, with default or weakly informative priors.
+\end{itemize}
+For the gap between two models we compare an \emph{unpaired} interval (independent standard errors), the \emph{paired CLT} interval on per-question differences, paired question and two-stage bootstraps, and the Bayesian model.
+
+\paragraph{Hierarchical Bayesian model.} We fit the binomial GLMM
+\begin{equation}
+k_{mi}\sim\mathrm{Binomial}(K, p_{mi}),\quad \mathrm{logit}\,p_{mi} = \alpha_m + u_i + v_{mi},\quad u_i\sim\mathcal{N}(0,\sigma_u^2),\ v_{mi}\sim\mathcal{N}(0,\sigma_v^2),
+\end{equation}
+in Bambi \citep{capretto2022bambi} and PyMC \citep{abrilpla2023pymc} with NUTS \citep{hoffman2014nuts}. Here $k_{mi}$ is the number of correct runs of model $m$ on question $i$, $u_i$ is the shared difficulty of question $i$ and $v_{mi}$ is a model-specific deviation. The model yields two estimands. The first is accuracy on \emph{these} questions, the average of $p_{mi}$ over the observed $i$. The second is accuracy on the \emph{population} of questions, $\mathbb{E}_{u,v}[\mathrm{logit}^{-1}(\alpha_m+u+v)]$, which is the target of the coverage study. We fit the model with Bambi's default priors, which put $\mathcal{N}(0,1)$ on each $\alpha_m$, and in PyMC with weakly informative priors $\alpha_m\sim\mathcal{N}(0,2.5^2)$ and $\sigma_u,\sigma_v\sim\text{HalfNormal}(2.5)$. A third population estimate replaces the normal integral by a Bayesian bootstrap \citep{rubin1981bayesian}: each posterior draw of $p_{mi}$ is averaged over the observed questions with Dirichlet$(1,\dots,1)$ weights shared by all models, so the population step assumes nothing about the shape of $u$. On the real data the default-prior model converges cleanly (all $\hat{R}\le1.004$, bulk ESS $\ge$3{,}100, no divergences; \citealp{vehtari2021rhat}).
+
+\section{What the data show}
+\label{sec:data}
+
+\begin{table}[t]
+\caption{Accuracy on 200 GSM8K questions. Mean of 10 runs at $T{=}0.7$ with a clustered 95\% CI, the range of single-run accuracies, greedy ($T{=}0$) accuracy, the number of questions answered correctly on some but not all runs, the intraclass correlation, and how much larger the clustered SE is than the naive SE.}
+\label{tab:data}
+\centering
+\small
+\begin{tabular}{lcccccc}
+\toprule
+Model & 10-run mean [95\% CI] & single runs & $T{=}0$ & mixed questions & ICC & SE ratio \\
+\midrule
+\tabinput{tables/tab_data.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:data} summarises the data. Single runs of the same model differ by up to 7.5 points (Qwen 2.5 1.5B: 62.0 to 69.5\%). Between 40 and 139 of the 200 questions are answered correctly on some runs but not others. Run noise is 35--56\% of the variance of a single answer ($1-\mathrm{ICC}$). The clustered SE is 2.2--2.6 times the naive SE at $K{=}10$, so the naive interval is less than half as wide as it should be. Greedy decoding is not a substitute: it is reproducible (only 2 of 800 question--model pairs changed their grade across 5 greedy runs) but it gives a different, higher number than the sampled mean (Table~\ref{tab:data}), so the choice of decoding is itself part of the reported result.
+
+Figure~\ref{fig:se} (Appendix~\ref{app:figs}) shows how the clustered SE falls with $K$. It drops quickly from one to three runs and is close to its floor $\sqrt{\sigma^2_q/n}$ by ten. Ten runs get 88--89\% of the way from the single-run SE to the floor.
+
+
+\paragraph{Pairing.} All four models answer the same questions, and their per-question pass rates are correlated. A paired interval on the per-question differences is 22--51\% narrower than an unpaired one on the real data (Figure~\ref{fig:gaps}). The closest pair, Qwen 2.5 1.5B against Gemma 2 2B, differs by 3.3 points with a paired 95\% CI of $[-0.6, 7.3]$: the data do not settle which is better. All other pairs are separated (Holm-adjusted $p<0.001$; \citealp{holm1979}). On a single run, the exact McNemar test \citep{mcnemar1947} for the closest pair gives $p{=}0.50$, and Gemma scores higher than Qwen in 10\% of the 100 possible single-run pairings, so a one-run comparison would reverse the ranking one time in ten.
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/fig3_pairwise_gaps.pdf}
+\caption{Accuracy gap for every model pair with 95\% CIs, unpaired (grey) and paired by question (black). Pairing removes the shared question difficulty and shortens every interval.}
+\label{fig:gaps}
+\end{figure}
+
+\section{Do the intervals cover? A plasmode simulation}
+\label{sec:coverage}
+
+\paragraph{Design.} Coverage can only be quantified when the truth is known. We create a ‘synthetic’ population using real data \citep{franklin2014plasmode}. The estimated per-question success rates, denoted $\hat{p}_{mi}$, for each of the four models across 200 questions constitute this population – and the true population accuracy is given by $\bar{p}_m=\frac{1}{200}\sum_i \hat{p}_{mi}$. For one simulated eval, a sample of $n$ questions (with replacement) is selected (common to all models) and for each question $K$ grades are generated from a Bernoulli$(\hat{p}_{mi})$ distribution. As such, both the actual question difficulties and model correlations (and observation noise) are preserved. We consider $n\in\{25,50,100,200\}$ and $K\in\{1,3,10\}$. For the frequentist methods we generate 1{,}000 simulated evals for each combination. Monte Carlo error is therefore about $\pm1.4$ points around 95\%. For the Bayesian model we perform 200 simulated evals ($\pm3$ points) for $n\in\{50,200\}$ and $K\in\{1,10\}$ on the closest pair, since each eval requires a separate MCMC fit (two chains of 500 samples each) to be performed. Overall there are 384{,}000 frequentist and 2{,}400 Bayesian intervals.
+
+\begin{table}[t]
+\caption{Coverage (\%) of nominal 95\% intervals, as the range over models (accuracy, 4 models; Bayes 2) or model pairs (gap, 3 pairs; Bayes 1). Values within about $\pm1.4$ (frequentist) or $\pm3$ (Bayes) of 95 are consistent with nominal coverage.}
+\label{tab:coverage}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{$n{=}50$} & \multicolumn{2}{c}{$n{=}200$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Method & $K{=}1$ & $K{=}10$ & $K{=}1$ & $K{=}10$ \\
+\midrule
+\tabinput{tables/tab_coverage.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{One model.} Table~\ref{tab:coverage} and Figure~\ref{fig:cov_acc} give the results. The naive interval is correct at $K{=}1$, where it equals the clustered one, and fails as soon as runs are added: 62--64\% coverage at $K{=}10$ with $n{=}50$, and 57--62\% with $n{=}200$. More data makes it more overconfident, because extra runs shrink its width without reducing the question-level uncertainty. Every method that treats the question as the unit (clustered CLT, Wilson with effective $n$, both bootstraps) reaches 93--96\% at $n{=}200$. The hard case is a strong model with few questions. For Qwen 2.5 7B (92\% accuracy) with $n{=}25$, the clustered CLT and question bootstrap cover only 86--89\%, because the sampling distribution is skewed near the ceiling. The Wilson interval with effective $n$ does better (88--93\%) at almost no cost.
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/fig6_coverage_accuracy.pdf}
+\caption{Coverage of 95\% intervals for one model's accuracy, for a mid-accuracy model (top) and a near-ceiling model (bottom), against the number of questions. The grey band is the Monte Carlo range around 95\%. The naive interval (not shown, 56--64\% at $K{=}10$) is far below the plotted range.}
+\label{fig:cov_acc}
+\end{figure}
+
+\paragraph{The gap between two models.} The unpaired interval over-covers (98--100\%) because it ignores the positive correlation between models, so it is wider than needed. In the simulation it is 29\%, 58\% and 94\% wider than the paired CLT at $K=1$, 3 and 10 (Figure~\ref{fig:cov_gap}, Appendix~\ref{app:figs}). The two-stage paired bootstrap also over-covers (95--98\% at $K{=}10$) and is 14--19\% wider at $K\ge3$, because resampling runs on top of questions counts the run noise twice \citep{field2007bootstrap}. The paired CLT and the paired question bootstrap stay at 92--95\% throughout, and the paired CLT is the simplest valid choice.
+
+
+\paragraph{The hierarchical Bayesian model.} With Bambi's default priors, the Bayesian interval for one model's accuracy covers only 88--93\%, and more data does not fix it: coverage is still low at $n{=}200$, $K{=}10$ (Table~\ref{tab:coverage}). The interval is about as wide as the clustered one but sits in the wrong place. For Qwen 2.5 1.5B at $K{=}10$ it is centred 4.4 points below the truth at $n{=}50$ and 1.4 points below at $n{=}200$. To find out why, we changed one thing at a time on the same simulated evals (Figure~\ref{fig:bayesfix}, Appendix~\ref{app:figs}). Longer chains (4$\times$500 draws after 1{,}000 tuning steps, instead of 2$\times$500 after 500) moved coverage by at most 1.5 points, and an exact population integral by at most 1.4.
+
+\paragraph{The cause is the prior.} Bambi puts $\mathcal{N}(0,1)$ on each model's intercept, which pulls logit accuracy towards 0, that is, accuracy towards 50\%. With $\mathcal{N}(0,2.5^2)$ the shift halves and the same model covers 94--98\%. Some misfit remains because the real question effects are skewed (sample skewness $-0.48$; posterior predictive check in Appendix~\ref{app:figs}). Student-$t$ effects do not help and mix much worse (median worst $\hat{R}$ 1.05--1.19). A Bayesian bootstrap over questions does help: it cuts the remaining shift to at most 0.8 points at the same coverage. The real data tell the same story. The population estimate sits 2.3--5.1 points below the observed accuracy with the default priors, 0.1--2.4 with weak priors and within 0.1 with the bootstrap. Gap intervals were never the problem: both models are shrunk by about the same amount, the shifts cancel, and every version covers 92--98\%. Bayesian intervals are therefore worth using at small $n$, as \citet{bowyer2025clt} argue, and they give $P(A{>}B)$ directly (0.96 for the closest pair with the bootstrap, 0.84 from the normal integral). Their claims about population accuracy, though, depend on priors that the software picks for you. With one run and $n{=}200$ the chains mix poorly (median worst $\hat{R}$ 1.045), since a single run barely separates $u_i$ from $v_{mi}$, yet coverage there is still nominal.
+
+\section{How many questions and runs?}
+\label{sec:power}
+
+For a paired comparison, the per-question difference $d_i$ has the same structure as Equation~\ref{eq:var}, with components $\sigma^2_{q,d}$ and $\sigma^2_{r,d}$. A two-sided test at level $\alpha$ has power $1-\beta$ to detect a gap $\delta$ when
+\begin{equation}
+n \;\ge\; \frac{(z_{1-\alpha/2}+z_{1-\beta})^2\,\left(\sigma^2_{q,d} + \sigma^2_{r,d}/K\right)}{\delta^2}.
+\label{eq:power}
+\end{equation}
+For the closest pair we estimate $\sigma^2_{q,d}=0.058$ and $\sigma^2_{r,d}=0.211$: most of the variance of a paired difference is run noise, because the shared difficulty cancels. Table~\ref{tab:power} and Figure~\ref{fig:power} give the resulting sample sizes. We checked Equation~\ref{eq:power} by simulation: designs sized for 80\% power reached 80.1, 80.4 and 81.3\% at $K=1$, 3 and 10.
+
+\begin{table}[t]
+\caption{Questions needed to detect a paired accuracy gap with 80\% power at $\alpha{=}0.05$ (Equation~\ref{eq:power}, variance components of Qwen 2.5 1.5B vs.\ Gemma 2 2B). The last column is the limit as $K\to\infty$.}
+\label{tab:power}
+\centering
+\small
+\begin{tabular}{crrrr}
+\toprule
+Gap (points) & $K{=}1$ & $K{=}3$ & $K{=}10$ & $K\to\infty$ \\
+\midrule
+\tabinput{tables/tab_power.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three practical consequences follow.
+\begin{enumerate}
+\item \textbf{200 questions resolve only large gaps.} With $n{=}200$ the smallest gap detectable with 80\% power is 10.3, 7.1 and 5.6 points at $K=1$, 3 and 10.
+\item \textbf{Runs help, up to a point.} Going from one to three runs halves the questions needed. Beyond about ten, extra runs barely move the requirement, which is bounded below by the $K\to\infty$ column. A 2-point gap fits within the full 1{,}319-question GSM8K test set only with 24 or more runs per question.
+\item \textbf{With a fixed budget, spend it on questions.} For 2{,}000 graded answers, one run on each of 2{,}000 questions gives 73\% power to detect a 3-point gap, while ten runs on 200 questions give 32\%. Runs are worth buying only when the question pool is exhausted. This agrees with the variance ceiling of \citet{zhou2026ceiling} on code.
+\end{enumerate}
+
+\begin{figure}[t]
+\centering
+\includegraphics{figures/fig8_power_tradeoff.pdf}
+\caption{Questions needed for 80\% power against runs per question, for gaps of 2 to 10 points. The dashed line is the size of the full GSM8K test set.}
+\label{fig:power}
+\end{figure}
+
+\section{Checking on real answers: the full test set}
+\label{sec:real}
+
+The simulation in \S\ref{sec:coverage} rests on a fitted population. To remove that assumption, we ran all four models on the full GSM8K test set (1{,}319 questions) with $K{=}3$ runs at $T{=}0.7$ (same prompt, seeds and grader; the 200 study questions are a subset and keep their first three runs).
+
+\paragraph{The full-set scores.} Accuracy on the full set is 65.7\% $[63.7, 67.7]$ for Qwen 2.5 1.5B, 60.8\% $[58.5, 63.1]$ for Gemma 2 2B, 76.3\% $[74.5, 78.2]$ for Llama 3.2 3B and 90.5\% $[89.1, 91.9]$ for Qwen 2.5 7B, with ICCs of 0.43--0.64, close to those of the study sample. The closest pair shows why the size of an eval matters. With three runs on the 200 study questions, the paired interval for Qwen 2.5 1.5B minus Gemma 2 2B is $[-4.1, 5.5]$. On the full set the gap is 5.0 points $[3.0, 6.9]$. Both study-sample intervals (three and ten runs) contained this value but were too wide to decide.
+
+\paragraph{Coverage without a model.} We treat the real answers as the population. One eval draws $n$ of the 1{,}319 questions with replacement, the same for all models, and keeps $K$ of each question's three real answers (one at random for $K{=}1$, all three for $K{=}3$). Because sampling is with replacement, the true value is exactly the full-set score or gap, and question difficulty keeps its real, skewed distribution. We use $n\in\{25,50,100,200,400\}$ and 2{,}000 evals per setting. The results (Table~\ref{tab:real}; Figure~\ref{fig:real} in Appendix~\ref{app:figs}) repeat those of \S\ref{sec:coverage}. The naive interval falls to 78--86\% at $K{=}3$. The clustered CLT, Wilson and the question bootstrap cover 94--95\% at $n{=}200$. The weak case is again a near-ceiling model: for Qwen 2.5 7B at $n{=}50$ and $K{=}1$, the clustered CLT covers 84\%, while Wilson with effective $n$ covers 95--96\%. For the gap, the paired CLT covers 94--95\% in every setting. The unpaired interval over-covers (98--100\%) and is 27\% and 53\% wider at $K{=}1$ and 3. The two-stage bootstrap over-covers at $K{=}3$ (97--98\%).
+
+\begin{table}[t]
+\caption{Coverage (\%) of nominal 95\% intervals on real answers, resampled from the full GSM8K test set (1{,}319 questions $\times$ 3 runs), as the range over the four models (accuracy) or three neighbouring pairs (gap). 2{,}000 evals per setting; values within about $\pm1$ of 95 are nominal.}
+\label{tab:real}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{$n{=}50$} & \multicolumn{2}{c}{$n{=}200$} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+Method & $K{=}1$ & $K{=}3$ & $K{=}1$ & $K{=}3$ \\
+\midrule
+\tabinput{tables/tab_real.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\paragraph{Power on new questions.} The power calculator in \S\ref{sec:power} uses variances estimated on the study sample, which acts as a pilot. Questions 201--1{,}319 were never part of that pilot. On these 1{,}119 questions we drew evals of $n\in\{50,\dots,800\}$ questions with $K\in\{1,3\}$ and counted how often the paired test at $\alpha{=}0.05$ detected the Qwen 2.5 1.5B against Gemma 2 2B gap (5.7 points on these questions; 4{,}000 evals per setting). The variances of the new questions (0.063 and 0.214) are close to the pilot's (0.058 and 0.211). The power predicted from the pilot matches the observed power to within 2.6 points in every setting (Figure~\ref{fig:powercheck}, Appendix~\ref{app:figs}). A 200-question pilot was enough to plan the full eval.
+
+
+\section{A second benchmark: ARC-Challenge}
+\label{sec:arc}
+
+We also ran the four models on 400 ARC-Challenge test questions \citep{clark2018think}, a multiple-choice science benchmark, five times each (Appendix~\ref{app:arc}). The ranking changes. Gemma 2 2B beats Qwen 2.5 1.5B by 5.6 points $[2.1, 9.1]$, while on GSM8K Qwen led by 5.0 $[3.0, 6.9]$. Both intervals exclude zero: an error bar settles a ranking on one benchmark, not in general. The rest repeats. On resampled real answers (\S\ref{sec:real}) the naive interval covers 67--75\% at $K{=}5$, the clustered and paired CLT 93--96\% at $n{=}200$, and unpaired gap intervals are 24--50\% wider. Default Bayesian priors again drag accuracy down by up to 3 points; weak priors and a Bayesian bootstrap fix it.
+
+\section{Recommendations and limitations}
+
+\paragraph{Recommendations.}
+\begin{enumerate}
+\item Do not treat the $nK$ answers as independent; cluster by question.
+\item For a single model, use the clustered CLT, or Wilson with effective $n$ near 0 or 100\%.
+\item For comparing models, use the paired CLT on per-question differences.
+\item Before running an eval, enter pilot estimates of $\sigma^2_q$ and $\sigma^2_r$ into Equation \ref{eq:power} and spend the budget on more questions before more runs.
+\item When using a hierarchical Bayesian model, replace the default priors with weakly informative ones, run a posterior predictive check on the random effects, and use a Bayesian bootstrap over questions for the population estimate.
+\end{enumerate}
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item We study two benchmarks and four small quantised models, with one prompt and one temperature. The variance components, and so the sample sizes in Table~\ref{tab:power}, will differ for other tasks and larger models. The method and the calculator carry over.
+\item The plasmode population comes from fitted pass rates. The real-answer checks remove this but sample with replacement. Without replacement, as a fixed benchmark does, the plain intervals are slightly conservative (95.5--96.8\% at $n{=}100$--400 for the closest GSM8K pair).
+\item The Bayesian simulation uses 200 repetitions per setting ($\pm3$ points); the ablation covers $K{=}10$.
+\end{itemize}
+
+\section{Conclusion}
+
+Simple error bars become increasingly poor as more runs are made. Clustering and pairing by question give nominal coverage on simulated and real answers, and on two benchmarks. Default Bayesian priors bias accuracy; weak priors and a Bayesian bootstrap fix this. A small pilot and Equation~\ref{eq:power} show whether a benchmark can detect the gap of interest. For small differences it typically cannot, and a clear difference on one benchmark may reverse on another.
+
+\subsection*{AI use statement}
+I used an AI coding assistant (Claude, Anthropic) to write most of the code, run the experiments and analyses, and draft the text, which I then partly rewrote. The research question, study design and all checks are mine, and I take full responsibility for the content.
+
+\subsection*{Reproducibility statement}
+All data (33{,}428 graded answers with full model outputs), code, notebooks and the power calculator are available at \url{https://github.com/sridhar-3009/ai-eval-error-bars}. Every table in this paper is generated by \texttt{paper/make\_tables.py} and every figure by the notebooks in \texttt{notebooks/}. The full-set check is \texttt{src/real\_coverage.py} and the Bayesian repairs are \texttt{src/bayes\_fix.py}. The ARC-Challenge run is \texttt{src/run\_arc.py} and its analysis \texttt{src/arc\_analysis.py}. The models were run locally with Ollama in 4-bit quantisation. Question sampling, generation and simulation seeds are fixed in the code.
+
+\bibliography{refs}
+\bibliographystyle{iclr2027_conference}
+
+\clearpage
+\appendix
+\section{Additional figures}
+\label{app:figs}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig4_se_vs_runs.pdf}
+\caption{Clustered standard error of accuracy against the number of runs per question, at $n{=}200$ questions (Equation~\ref{eq:var} with the estimated variance components). Most of the gain comes from the first three runs.}
+\label{fig:se}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig1_accuracy_per_run.pdf}
+\caption{Accuracy of each single run at $T{=}0.7$ (small dots), the 10-run mean with clustered 95\% CI, and greedy decoding ($T{=}0$, diamond).}
+\label{fig:runs}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig2_pass_rate_hist.pdf}
+\caption{Number of questions by how many of the 10 runs were correct. Many questions are solved on some runs but not others, especially for the smaller models.}
+\label{fig:hist}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig5_posterior_predictive.pdf}
+\caption{Posterior predictive check of the hierarchical model. Dots: observed number of questions with 0--10 correct runs. Bars: 90\% range over 500 datasets simulated from the fitted model. The fit is good from 0 to 8 correct runs and misses at 9 and 10, where the normal difficulty assumption is too smooth.}
+\label{fig:ppc}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig7_coverage_gap.pdf}
+\caption{Coverage (top) and mean width (bottom) of 95\% intervals for the accuracy gap between Qwen 2.5 1.5B and Gemma 2 2B. Unpaired intervals are safe but much wider. The two-stage bootstrap double-counts run noise.}
+\label{fig:cov_gap}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig11_bayes_fix.pdf}
+\caption{Ablation of the hierarchical Bayesian interval for one model's accuracy (Qwen 2.5 1.5B and Gemma 2 2B, $K{=}10$, the same 200 simulated evals per setting). Indented rows change one thing from the original. The default prior, not the chain length or the integral, causes the under-coverage. Bars are 95\% Monte Carlo intervals; the reference CLT uses 1{,}000 different evals from the same population.}
+\label{fig:bayesfix}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig9_real_coverage.pdf}
+\caption{Coverage of 95\% intervals on real answers from the full GSM8K test set, averaged over the four models (top) and the three neighbouring pairs (bottom). Black is the clustered CLT (top) and the paired CLT (bottom). The grey band is the Monte Carlo range around 95\%.}
+\label{fig:real}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics{figures/fig10_power_check.pdf}
+\caption{Power to detect the Qwen 2.5 1.5B against Gemma 2 2B gap on 1{,}119 questions not in the pilot. Lines are predicted from the pilot's variance components with Equation~\ref{eq:power}; markers are observed over 4{,}000 resampled evals. The dotted line marks 80\%.}
+\label{fig:powercheck}
+\end{figure}
+
+
+\clearpage
+\section{ARC-Challenge details}
+\label{app:arc}
+
+We ran the four models on 400 questions from the ARC-Challenge test set (shuffle seed 2026), five times each at $T{=}0.7$. The prompt asks the model to end with ``Answer: \textit{letter}''. An answer with no readable letter (0.05--0.9\% of answers) is graded wrong. Table~\ref{tab:arc} gives the scores. Code: \texttt{src/run\_arc.py} and \texttt{src/arc\_analysis.py}.
+
+\paragraph{The ranking changes.} The four models score 69.4, 75.0, 78.4 and 90.6\% (Qwen 2.5 1.5B, Gemma 2 2B, Llama 3.2 3B, Qwen 2.5 7B), with ICCs of 0.50--0.68, close to GSM8K. Gemma 2 2B now leads Qwen 2.5 1.5B by 5.6 points $[2.1, 9.1]$, where on GSM8K Qwen led by 5.0 $[3.0, 6.9]$. Llama 3.2 3B leads Gemma 2 2B by 3.4 points, and here pairing decides the verdict: the paired interval $[0.4, 6.4]$ excludes zero and the unpaired one $[-1.4, 8.2]$ does not.
+
+\paragraph{Coverage, power and Bayes.} We resampled the real answers as in \S\ref{sec:real}, with $n$ from 25 to 400, $K$ of 1 or 5, and 2{,}000 evals per setting. The naive interval covers 67--75\% at $K{=}5$. At $n{=}200$ the clustered CLT, Wilson and the question bootstrap cover 93--96\%, and the paired CLT 94.5--95.3\%. The unpaired interval over-covers (98--100\% for $n\ge50$) and is 24\% wider at $K{=}1$ and 50\% wider at $K{=}5$. For power, we estimated the variance components on the first 200 questions and checked the prediction on the other 200, for Gemma 2 2B against Qwen 2.5 1.5B (6.6 points on those questions). The prediction is too pessimistic by 2--9 points, because the first half happens to have the larger $\sigma^2_q$ (0.104 against 0.080). For planning, that is the safe direction. A 3-point gap needs about 2{,}480 questions with one run and 1{,}220 with five, against 2{,}350 and 870 on GSM8K. Runs buy less on ARC because $\sigma^2_q$ makes up more of the gap variance. Fitted to all 400$\times$5 answers, the default-prior Bayesian model again pulls every accuracy down, by 0.8--3.0 points. Weak priors bring the estimates within 1 point of the observed scores, and the Bayesian bootstrap within 0.1 (worst $\hat R$ 1.016, no divergences).
+
+\begin{table}[h]
+\caption{ARC-Challenge, 400 questions $\times$ 5 runs at $T{=}0.7$, next to the full GSM8K test set (1{,}319 $\times$ 3). Top: accuracy with a clustered 95\% CI, ICC and the number of questions answered correctly on some but not all runs. Bottom: paired gaps with 95\% CIs, and the unpaired interval for ARC.}
+\label{tab:arc}
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+& ARC [95\% CI] & ICC & mixed & GSM8K full set [95\% CI] \\
+\midrule
+\tabinput{tables/tab_arc.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\end{document}
