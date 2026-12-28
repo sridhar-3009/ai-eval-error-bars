@@ -115,3 +115,7 @@ for m in qwen2.5:1.5b gemma2:2b llama3.2 qwen2.5:7b; do ollama pull $m; done
 
 - Evan Miller, [Adding Error Bars to Evals](https://arxiv.org/abs/2411.00640) (2024)
 - Bowyer, Aitchison and Ivanova, [Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints](https://arxiv.org/abs/2503.01747) (ICML 2025)
+
+## Licence
+
+The code is released under the [MIT licence](LICENSE). The benchmark questions keep their own licences: GSM8K (MIT) and ARC-Challenge (CC BY-SA 4.0). The model outputs in `data/` are subject to the licences of the models that produced them (Qwen 2.5, Gemma 2, Llama 3.2).
