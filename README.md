@@ -46,6 +46,9 @@ Work in progress, December 2026 to January 2027.
 - [x] Error-bar comparison and hierarchical model
 - [x] Coverage simulation
 - [x] Power-analysis tool (`python src/power.py --gap 3 --pool 1319`)
+- [x] Full GSM8K test set: 4 models × 1,319 questions × 3 runs, real-data coverage and power check (`python src/real_coverage.py coverage`)
+- [x] Bayesian model repair: default priors were the cause; weak priors + Bayesian bootstrap fix it (`python src/bayes_fix.py sim`)
+- [x] Second benchmark: ARC-Challenge, 4 models × 400 questions × 5 runs; same checks repeat, and the Qwen 1.5B / Gemma ranking flips (`python src/arc_analysis.py summary`)
 - [ ] Write-up
 
 ## Reproduce
@@ -73,7 +76,9 @@ for m in qwen2.5:1.5b gemma2:2b llama3.2 qwen2.5:7b; do ollama pull $m; done
 ├── src/
 │   └── run_eval.py    asks the models, grades the answers, saves results
 ├── data/
-│   ├── raw/           one CSV per model and temperature
+│   ├── raw/           one CSV per model and temperature (200 questions)
+│   ├── raw_full/      full test set, 1,319 questions × 3 runs
+│   ├── raw_arc/       ARC-Challenge, 400 questions × 5 runs
 │   └── processed/     combined table for analysis
 ├── notebooks/         exploration and figures
 ├── notes/             reading notes
