@@ -1,5 +1,7 @@
 # AI eval error bars
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25729494.svg)](https://doi.org/10.5281/zenodo.25729494)
+
 > **How many test questions, and how many repeated runs, do you need before you can trust that model A is better than model B?**
 
 ![Coverage of a 95% error bar: the naive interval covers 60–83%, the clustered interval about 95%](docs/coverage.png)
@@ -14,7 +16,7 @@
 - **More questions beat more runs.** A 3-point gap needs about 2,350 questions with one run, and never fewer than 510 however many runs you add.
 - **Rankings can flip between benchmarks.** Qwen 2.5 1.5B beats Gemma 2 2B on GSM8K by 5.0 points [3.0, 6.9]; Gemma wins on ARC-Challenge by 5.6 [2.1, 9.1].
 
-Paper: [`paper/main.pdf`](paper/main.pdf). Plan your own eval with `python src/power.py --gap 3`.
+Paper: [Zenodo preprint, DOI 10.5281/zenodo.25729494](https://doi.org/10.5281/zenodo.25729494) · source in [`paper/`](paper/). Plan your own eval with `python src/power.py --gap 3`.
 
 ## The problem
 
@@ -115,6 +117,24 @@ for m in qwen2.5:1.5b gemma2:2b llama3.2 qwen2.5:7b; do ollama pull $m; done
 
 - Evan Miller, [Adding Error Bars to Evals](https://arxiv.org/abs/2411.00640) (2024)
 - Bowyer, Aitchison and Ivanova, [Don't Use the CLT in LLM Evals With Fewer Than a Few Hundred Datapoints](https://arxiv.org/abs/2503.01747) (ICML 2025)
+
+## Cite
+
+If you use the data, code or power calculator, please cite:
+
+> Tarra, S. S. (2026). *How Many Questions and How Many Runs? Error Bars for Repeated-Run LLM Evals* (Version v1). Zenodo. https://doi.org/10.5281/zenodo.25729494
+
+```bibtex
+@misc{tarra2026errorbars,
+  author    = {Tarra, Sai Sridhar},
+  title     = {How Many Questions and How Many Runs? Error Bars for Repeated-Run {LLM} Evals},
+  year      = {2026},
+  publisher = {Zenodo},
+  version   = {v1},
+  doi       = {10.5281/zenodo.25729494},
+  url       = {https://doi.org/10.5281/zenodo.25729494}
+}
+```
 
 ## Licence
 
