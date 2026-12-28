@@ -54,13 +54,15 @@ def load_full():
 
 
 def draw(X, n, K, rng, rows=None):
-    """One eval on real answers: n questions with replacement, K of the 3 runs each."""
-    rows = np.arange(next(iter(X.values())).shape[0]) if rows is None else rows
+    """One eval on real answers: n questions with replacement, K runs each (1 or all)."""
+    first = next(iter(X.values()))
+    rows = np.arange(first.shape[0]) if rows is None else rows
     qi = rng.choice(rows, n, replace=True)
-    if K == 3:
+    if K == first.shape[1]:
         return {m: x[qi] for m, x in X.items()}
+    assert K == 1, "K must be 1 or the number of stored runs"
     # K = 1: an independent random run for every drawn question and every model
-    return {m: x[qi, rng.integers(0, 3, n)][:, None] for m, x in X.items()}
+    return {m: x[qi, rng.integers(0, x.shape[1], n)][:, None] for m, x in X.items()}
 
 
 # ---------- coverage ----------
