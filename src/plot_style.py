@@ -48,6 +48,11 @@ METHOD_STYLE = {
     "paired CLT":             dict(color="#000000", ls="-", marker="o"),
     "paired bootstrap (questions)": dict(color="#56B4E9", ls="-", marker="^"),
     "paired bootstrap (two-stage)": dict(color="#666666", ls=(0, (1, 1.5)), marker="v"),
+    # Bayesian variants (notebook 07): all Bayes green, told apart by marker.
+    # The original model keeps the open diamond above; the others are filled.
+    "Bayes, normal (long chains)": dict(color="#009E73", ls="-", marker="D", filled=True),
+    "Bayes, Student-t": dict(color="#009E73", ls="-", marker="P", filled=True),
+    "Bayes, Bayesian bootstrap": dict(color="#009E73", ls="-", marker="*", filled=True),
 }
 
 INK = "#000000"
